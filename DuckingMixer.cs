@@ -192,6 +192,13 @@ public sealed class DuckingMixer : ISampleProvider, IDisposable
     public volatile float OutPeak;
     public volatile bool GateOpen;
 
+    // Діагностика (лічильники з початку роботи)
+    private long _micClipSamples;
+    /// <summary>Кадри, де сирий мікрофон впирається в 0 дБFS (спотворення вже до програми; знизьте Input Volume у Windows).</summary>
+    public long MicClipFrames => Volatile.Read(ref _micClipSamples) / Math.Max(1, WaveFormat.Channels);
+    public long LimitedFrames => _limiter.LimitedFrames;
+    public long LimiterOverFrames => _limiter.OverFrames;
+
     /// <summary>Не null, якщо RNNoise не вдалося запустити (мікшер тоді працює без нього).</summary>
     public string? DenoiseError { get; private set; }
 
@@ -268,6 +275,11 @@ public sealed class DuckingMixer : ISampleProvider, IDisposable
         var micSpan = _micBuf.AsSpan(0, count);
         int micGot = _mic.Read(micSpan);
         if (micGot < count) micSpan.Slice(micGot).Clear();
+
+        long clips = 0;
+        for (int i = 0; i < count; i++)
+            if (Math.Abs(micSpan[i]) >= 0.999f) clips++;
+        if (clips > 0) _micClipSamples += clips;
 
         if (_mono.Length < frames)
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace AudioBridge;
 
@@ -21,6 +22,13 @@ internal sealed class PeakLimiter
     private readonly float[] _min;     // кільце: мінімум по вікну
     private int _pos;
     private float _rel = 1f;
+    private long _over, _limited;
+
+    /// <summary>Кадри, де вхідний пік перевищував стелю (довелося б різати).</summary>
+    public long OverFrames => Volatile.Read(ref _over);
+
+    /// <summary>Кадри, де лімітер реально знижував гучність.</summary>
+    public long LimitedFrames => Volatile.Read(ref _limited);
 
     public PeakLimiter(int sampleRate, int channels, float ceilingDb = -1f, float lookMs = 2f, float releaseMs = 80f)
     {
@@ -54,6 +62,8 @@ internal sealed class PeakLimiter
                 if (a > peak) peak = a;
             }
 
+            if (peak > _ceil) _over++;
+
             // потрібне підсилення: миттєво вниз, повільно вгору
             float req = peak > _ceil ? _ceil / peak : 1f;
             _rel = Math.Min(req, _rel + (1f - _rel) * _relCoef);
@@ -68,6 +78,7 @@ internal sealed class PeakLimiter
             float sum = 0f;
             for (int k = 0; k < _look; k++) sum += _min[k];
             float g = sum / _look;
+            if (g < 0.999f) _limited++;
 
             // вихід: звук із затримкою (_look - 1) кадрів
             int rd = _pos + 1;

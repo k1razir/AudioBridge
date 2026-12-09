@@ -119,6 +119,12 @@ public partial class MainWindow : Window
     private DuckingMixer? _mixer;
     private WasapiPlayer? _player;
 
+    // ---- Діагностика (Фаза 0) ----
+    private SampleFifo? _micFifo, _sysFifo;
+    private long _retDropEv, _retDropMs, _retStarveEv, _retStarveMs; // лічильники програм, які вже відключилися
+    private DateTime _sessionStart;
+    private int _diagTick;
+
     // ---- Стан ----
     private bool _running;
     private bool _busy;
@@ -635,9 +641,13 @@ public partial class MainWindow : Window
             }
 
             _attachErrors.Clear();
+            _retDropEv = _retDropMs = _retStarveEv = _retStarveMs = 0;
+            _sessionStart = DateTime.Now;
+            DiagText.Text = "";
 
             // --- Мікрофон (рушій Windows сам приводить до 48 кГц стерео float) ---
             var micFifo = new SampleFifo(Fmt, MaxFifoMs);
+            _micFifo = micFifo;
             _micRecorder = new WasapiRecorderBuilder()
                 .WithDevice(micDevice)
                 .WithFormat(Fmt)
@@ -667,6 +677,7 @@ public partial class MainWindow : Window
                 }
 
                 var fifo = new SampleFifo(f, MaxFifoMs);
+                _sysFifo = fifo;
                 rec.DataAvailable += (buf, _, _, _) =>
                     fifo.Write(MemoryMarshal.Cast<byte, float>(buf));
                 rec.RecordingStopped += (s, a) => OnFatalFailure(a.Exception);
@@ -809,6 +820,11 @@ public partial class MainWindow : Window
     {
         if (!_attached.Remove(name, out var att)) return;
 
+        _retDropEv += att.Fifo.DropEvents;
+        _retDropMs += att.Fifo.DroppedMs;
+        _retStarveEv += att.Fifo.StarveEvents;
+        _retStarveMs += att.Fifo.StarvedMs;
+
         _musicSum?.Remove(att.Fifo);
         try { att.Recorder.StopRecording(); } catch { }
         try { att.Recorder.Dispose(); } catch { }
@@ -873,6 +889,7 @@ public partial class MainWindow : Window
     {
         _running = false;
         _watchTimer.Stop();
+        FinalizeDiagnostics();
         ToggleButton.Content = "Start";
         SetControlsEnabled(true);
 
@@ -895,9 +912,66 @@ public partial class MainWindow : Window
         _systemRecorder = null;
         _musicSum = null;
         _mixer = null;
+        _micFifo = null;
+        _sysFifo = null;
 
         foreach (var item in _apps) item.Attached = false;
         UpdateTrayState();
+    }
+
+    // ================= ДІАГНОСТИКА (Фаза 0) =================
+    private (long dropEv, long dropMs, long starveEv, long starveMs) MusicTotals()
+    {
+        long de = _retDropEv, dm = _retDropMs, se = _retStarveEv, sm = _retStarveMs;
+
+        void Add(SampleFifo f)
+        {
+            de += f.DropEvents; dm += f.DroppedMs;
+            se += f.StarveEvents; sm += f.StarvedMs;
+        }
+
+        foreach (var a in _attached.Values) Add(a.Fifo);
+        if (_sysFifo != null) Add(_sysFifo);
+        return (de, dm, se, sm);
+    }
+
+    private string BuildDiagText()
+    {
+        var mic = _micFifo;
+        if (mic == null) return "";
+        var m = MusicTotals();
+        var mx = _mixer;
+        long rate = Fmt.SampleRate;
+        long clipMs = mx == null ? 0 : mx.MicClipFrames * 1000 / rate;
+        long limMs = mx == null ? 0 : mx.LimitedFrames * 1000 / rate;
+        long overMs = mx == null ? 0 : mx.LimiterOverFrames * 1000 / rate;
+
+        return $"Діагностика від початку Start (ідеал: усюди 0):\n" +
+               $"Відкинуто: мік {mic.DropEvents} ({mic.DroppedMs} мс), музика {m.dropEv} ({m.dropMs} мс). " +
+               $"Нестачі: мік {mic.StarveEvents} ({mic.StarvedMs} мс), музика {m.starveEv} ({m.starveMs} мс).\n" +
+               $"Кліп мікрофона: {clipMs} мс. Лімітер працював: {limMs} мс, піки понад стелю: {overMs} мс.";
+    }
+
+    /// <summary>Фіксує підсумок сесії в UI і дописує рядок у diagnostics.log (для порівняння налаштувань).</summary>
+    private void FinalizeDiagnostics()
+    {
+        if (_micFifo == null) return;
+        string text = BuildDiagText();
+        DiagText.Text = text;
+
+        var dur = DateTime.Now - _sessionStart;
+        if (dur.TotalSeconds < 5) return;
+
+        try
+        {
+            string dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AudioBridge");
+            System.IO.Directory.CreateDirectory(dir);
+            string line = $"{_sessionStart:yyyy-MM-dd HH:mm:ss}\t{dur:hh\\:mm\\:ss}\t" +
+                          text.Replace("\n", " | ").Replace("Діагностика від початку Start (ідеал: усюди 0): | ", "");
+            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "diagnostics.log"), line + Environment.NewLine);
+        }
+        catch { /* журнал не критичний */ }
     }
 
     // ================= ІНДИКАТОРИ =================
@@ -914,6 +988,7 @@ public partial class MainWindow : Window
         MicBar.Value = Math.Clamp(LinearToDb(_mixer.MicPeak) + 60.0, 0.0, 60.0);
         MicBar.Foreground = _mixer.GateOpen ? Brushes.SeaGreen : Brushes.Gray;
         OutBar.Value = Math.Min(1.0, _mixer.OutPeak);
+        if (++_diagTick % 10 == 0) DiagText.Text = BuildDiagText();
         _mixer.MicPeak = 0;
         _mixer.OutPeak = 0;
     }

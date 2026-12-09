@@ -25,6 +25,11 @@ public sealed class SampleFifo : ISampleProvider
     private bool _primed;
     private int _underruns;
     private long _dropped;
+    private long _dropEvents;      // скільки разів переповнення змусило відкинути дані
+    private long _starveEvents;    // скільки разів читач не отримав повний буфер (джерело було «живе»)
+    private long _starvedSamples;  // скільки семплів не вистачило
+    private long _lastWriteTicks;  // коли востаннє надходили дані (мс, Environment.TickCount64)
+    private const long ActiveWindowMs = 250; // джерело вважається «живим», якщо дані були не пізніше цього
 
     public WaveFormat WaveFormat { get; }
 
@@ -32,7 +37,17 @@ public sealed class SampleFifo : ISampleProvider
     public int Underruns { get { lock (_lock) return _underruns; } }
 
     /// <summary>Скільки семплів відкинуто через переповнення (дрейф годинників, ліміт затримки).</summary>
-    public long DroppedSamples { get { lock (_lock) return _dropped; } }
+    public long DroppedSamples => Volatile.Read(ref _dropped);
+
+    /// <summary>Скільки переповнень (кожне = відкинуті дані = клацання).</summary>
+    public long DropEvents => Volatile.Read(ref _dropEvents);
+
+    /// <summary>Скільки разів даних не вистачило, поки джерело було активним (кожне = клацання/провал).
+    /// Тиша (програма нічого не грає, дані не надходять) сюди не рахується.</summary>
+    public long StarveEvents => Volatile.Read(ref _starveEvents);
+
+    public long DroppedMs => DroppedSamples * 1000 / (WaveFormat.SampleRate * _channels);
+    public long StarvedMs => Volatile.Read(ref _starvedSamples) * 1000 / (WaveFormat.SampleRate * _channels);
 
     public SampleFifo(WaveFormat format, int maxLatencyMs, int prefillMs = 0)
     {
@@ -57,6 +72,9 @@ public sealed class SampleFifo : ISampleProvider
     {
         lock (_lock)
         {
+            long droppedBefore = _dropped;
+            _lastWriteTicks = Environment.TickCount64;
+
             if (data.Length > _buf.Length)
                 data = data.Slice(data.Length - _buf.Length); // лишаємо найновіше
 
@@ -77,6 +95,8 @@ public sealed class SampleFifo : ISampleProvider
                 excess -= excess % _channels;
                 if (excess > 0) Drop(excess);
             }
+
+            if (_dropped != droppedBefore) _dropEvents++;
         }
     }
 
@@ -110,6 +130,13 @@ public sealed class SampleFifo : ISampleProvider
 
             _read = (_read + n) % _buf.Length;
             _count -= n;
+
+            // нестача: не вистачило даних, хоча джерело щойно присилало їх (не просто тиша)
+            if (n < destination.Length && Environment.TickCount64 - _lastWriteTicks < ActiveWindowMs)
+            {
+                _starveEvents++;
+                _starvedSamples += destination.Length - n;
+            }
 
             // дані скінчилися раніше, ніж плеєр попросив: нестача, потрібен новий prefill
             if (n < destination.Length && _count < _channels && _prefillSamples > 0)

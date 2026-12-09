@@ -220,6 +220,7 @@
 
                     <TextBlock Text="Рівень на виході (те, що чує кабель):" Margin="0,14,0,4"/>
                     <ProgressBar x:Name="OutBar" Height="14" Maximum="1"/>
+                    <TextBlock x:Name="DiagText" Margin="0,8,0,0" Foreground="Gray" FontSize="11" TextWrapping="Wrap"/>
 
                     <Expander Header="Параметри програми" Margin="0,18,0,0" IsExpanded="True">
                         <StackPanel Margin="0,8,0,0">
