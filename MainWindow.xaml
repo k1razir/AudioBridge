@@ -143,6 +143,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Гучність музики" VerticalAlignment="Center" Margin="0,6"/>
@@ -200,10 +201,17 @@
                                 VerticalAlignment="Center" ValueChanged="Slider_ValueChanged"/>
                         <TextBlock Grid.Row="8" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
                                    Text="{Binding ElementName=LowPassSlider, Path=Value, StringFormat='{}{0:F0} Гц'}"/>
+
+                        <TextBlock Grid.Row="9" Grid.Column="0" Text="Утримання гейта після голосу" VerticalAlignment="Center" Margin="0,6"/>
+                        <Slider Grid.Row="9" Grid.Column="1" x:Name="HoldSlider" Minimum="100" Maximum="1000" Value="300"
+                                TickFrequency="25" IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center" ValueChanged="Slider_ValueChanged"/>
+                        <TextBlock Grid.Row="9" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
+                                   Text="{Binding ElementName=HoldSlider, Path=Value, StringFormat='{}{0:F0} мс'}"/>
                     </Grid>
 
                     <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="0,2,0,0"
-                               Text="Шкала в дБ (зліва -60, справа 0) показує рівень після фільтра низьких частот; зелена, коли гейт відкритий. Поріг став між тишею і голосом. «Мін. тривалість» відсікає короткі звуки (стук по столу, клацання): що більше значення, то довші звуки відсікаються, але й голос іде із такою ж затримкою. «Суворість VAD» вимагає, щоб RNNoise впізнав у звуку голос (клавіатура й стук не відкривають гейт); якщо голос починає обрізатися, зменште значення."/>
+                               Text="Шкала в дБ (зліва -60, справа 0) показує рівень після фільтра низьких частот; зелена, коли гейт відкритий. Поріг став між тишею і голосом. «Мін. тривалість» відсікає короткі звуки (стук по столу, клацання): що більше значення, то довші звуки відсікаються, але й голос іде із такою ж затримкою. «Утримання» не дає гейту закриватися посеред фрази (якщо голос іде ривками, збільшуйте). «Суворість VAD» вимагає, щоб RNNoise впізнав у звуку голос (клавіатура й стук не відкривають гейт); якщо голос починає обрізатися, зменште значення."/>
 
                     <Button x:Name="ToggleButton" Content="Start" Height="56" FontSize="20" Margin="0,22,0,0"
                             Click="ToggleButton_Click"/>

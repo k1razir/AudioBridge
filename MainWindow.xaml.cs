@@ -185,12 +185,14 @@ public partial class MainWindow : Window
         DuckSlider.Value = s.DuckLevel;
         ThresholdSlider.Value = Math.Clamp(s.ThresholdDb, ThresholdSlider.Minimum, ThresholdSlider.Maximum);
         MinSoundSlider.Value = Math.Clamp(s.MinSoundMs, MinSoundSlider.Minimum, MinSoundSlider.Maximum);
+        HoldSlider.Value = Math.Clamp(s.HoldMs, HoldSlider.Minimum, HoldSlider.Maximum);
 
         _settings.MusicGain = (float)MusicSlider.Value;
         _settings.MicGain = (float)MicSlider.Value;
         _settings.DuckLevel = (float)DuckSlider.Value;
         _settings.Threshold = DbToLinear(ThresholdSlider.Value);
         _settings.MinSoundMs = (int)MinSoundSlider.Value;
+        _settings.HoldMs = (int)HoldSlider.Value;
 
         DenoiseCheck.IsChecked = s.Denoise;
         VadSlider.Value = Math.Clamp(s.VadThreshold, VadSlider.Minimum, VadSlider.Maximum);
@@ -228,6 +230,7 @@ public partial class MainWindow : Window
         s.DuckLevel = DuckSlider.Value;
         s.ThresholdDb = ThresholdSlider.Value;
         s.MinSoundMs = (int)MinSoundSlider.Value;
+        s.HoldMs = (int)HoldSlider.Value;
         s.Denoise = DenoiseCheck.IsChecked == true;
         s.VadThreshold = VadSlider.Value;
         s.VoiceHighPassHz = HighPassSlider.Value;
@@ -489,6 +492,7 @@ public partial class MainWindow : Window
             case nameof(DuckSlider): _settings.DuckLevel = v; break;
             case nameof(ThresholdSlider): _settings.Threshold = DbToLinear(e.NewValue); break;
             case nameof(MinSoundSlider): _settings.MinSoundMs = (int)e.NewValue; break;
+            case nameof(HoldSlider): _settings.HoldMs = (int)e.NewValue; break;
             case nameof(VadSlider): _settings.VadThreshold = v; break;
             case nameof(HighPassSlider): _settings.VoiceHighPassHz = v; break;
             case nameof(LowPassSlider): _settings.VoiceLowPassHz = v; break;

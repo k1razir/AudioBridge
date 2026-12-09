@@ -21,6 +21,7 @@ public sealed class AppSettings
     public double MicGain { get; set; } = 1.0;
     public double DuckLevel { get; set; } = 0.3;
     public double ThresholdDb { get; set; } = -35;   // поріг гейта в дБ
+    public int HoldMs { get; set; } = 300;           // утримання гейта після голосу, мс
     public int MinSoundMs { get; set; } = 60;        // мінімальна тривалість звуку для відкриття гейта, мс
     public int Mode { get; set; } = 1;               // 0: лише мікрофон, 1: мікрофон + музика, 2: лише музика
     public bool Denoise { get; set; } = true;        // шумозаглушення голосу (RNNoise)

@@ -12,6 +12,7 @@ public sealed class MixSettings
     public volatile float MicGain = 1.0f;      // гучність мікрофона (0..2)
     public volatile float DuckLevel = 0.3f;    // яка частка гучності музики лишається, коли ви говорите
     public volatile float Threshold = 0.0178f; // поріг гейта, ЛІНІЙНИЙ (UI задає його в дБ: -35 дБ ≈ 0.0178)
+    public volatile int HoldMs = 300;          // скільки мс гейт лишається відкритим після останнього «голосу»
     public volatile int MinSoundMs = 25;       // скільки мс звук має триматися вище порога, щоб гейт відкрився
     public volatile bool Denoise = false;      // шумозаглушення голосу (RNNoise); за замовчуванням вимкнено
     public volatile float VadThreshold = 0.5f; // мін. ймовірність голосу (VAD) для відкриття гейта; 0 = не враховувати
@@ -182,7 +183,9 @@ public sealed class DuckingMixer : ISampleProvider, IDisposable
     private int _holdLeft;
     private float _gate;
     private float _duck = 1f;
-    private readonly int _holdFrames, _tolFrames, _marginFrames;
+    private readonly int _tolFrames, _marginFrames;
+    private const float CloseRatio = 0.5f;        // гістерезис: відкритий гейт тримається, поки рівень > поріг * 0.5 (-6 дБ)
+    private const float VadCloseRatio = 0.6f;     // і поки VAD > 60% від порога VAD
     private readonly float _envDecay, _gateAttack, _gateRelease, _duckAttack, _duckRelease;
 
     public volatile float MicPeak;
@@ -208,7 +211,6 @@ public sealed class DuckingMixer : ISampleProvider, IDisposable
         int ch = WaveFormat.Channels;
         float dt = 1f / sr;
 
-        _holdFrames = (int)(sr * 0.25);
         _tolFrames = (int)(sr * ToleranceSec);
         _marginFrames = (int)(sr * AttackMarginSec);
         _envDecay = MathF.Exp(-1f / (EnvDecaySec * sr));
@@ -315,6 +317,8 @@ public sealed class DuckingMixer : ISampleProvider, IDisposable
         float duckLevel = _s.DuckLevel;
         float threshold = _s.Threshold;
         float vadThr = _s.VadThreshold;
+        float closeThreshold = threshold * CloseRatio;
+        int holdFrames = (int)((long)sr * Math.Clamp(_s.HoldMs, 50, 2000) / 1000);
         bool useVad = denoiseOn && vadThr > 0f;
 
         int minMs = _s.MinSoundMs;
@@ -354,8 +358,11 @@ public sealed class DuckingMixer : ISampleProvider, IDisposable
                 if (_below > _tolFrames) _above = 0;
             }
 
-            if (loud && (_above >= minFrames || _holdLeft > 0))
-                _holdLeft = _holdFrames;
+            // відкрити: звук достатньо довгий над порогом; утримувати: нижчий поріг (гістерезис),
+            // щоб гейт не різав голос між складами й наприкінці слів
+            bool sustain = _env > closeThreshold && (!useVad || _vadEnv >= vadThr * VadCloseRatio);
+            if ((loud && _above >= minFrames) || (_holdLeft > 0 && sustain))
+                _holdLeft = holdFrames;
 
             bool open = _holdLeft > 0;
             if (_holdLeft > 0) _holdLeft--;
