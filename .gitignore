@@ -1,0 +1,48 @@
+## .gitignore для Visual Studio / .NET (AudioBridge)
+
+# Результати збірки
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+publish/
+*.publish.xml
+
+# Файли Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.vsidx
+*.pdb
+*.ilk
+*.log
+*.tmp
+*.cache
+
+# NuGet (пакети відновляться самі при збірці)
+*.nupkg
+*.snupkg
+packages/
+project.lock.json
+
+# Результати тестів, профілювання
+TestResults/
+*.trx
+*.coverage
+*.VisualState.xml
+
+# Файли ОС
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Редактори
+.idea/
+.vscode/
+*.swp
