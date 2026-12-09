@@ -8,6 +8,8 @@ namespace AudioBridge;
 /// <summary>Налаштування, що зберігаються між запусками (%AppData%\AudioBridge\settings.json).</summary>
 public sealed class AppSettings
 {
+    public int Version { get; set; } = 0; // версія формату; див. SettingsStore.Migrate
+
     // Програми
     public List<string> BlockedProcesses { get; set; } = new();
     public List<string> SelectedProcesses { get; set; } = new(); // назви процесів, не PID
@@ -17,19 +19,21 @@ public sealed class AppSettings
     public string? MicDeviceId { get; set; }
 
     // Звук
-    public double MusicGain { get; set; } = 1.0;
-    public double MicGain { get; set; } = 1.0;
+    public double MusicGain { get; set; } = 1.0;       // 0..1 (вище 1 = ризик кліпінгу)
+    public double MicGain { get; set; } = 1.0;         // 0..2
     public double DuckLevel { get; set; } = 0.3;
     public double ThresholdDb { get; set; } = -35;   // поріг гейта в дБ
     public int HoldMs { get; set; } = 300;           // утримання гейта після голосу, мс
-    public int MinSoundMs { get; set; } = 60;        // мінімальна тривалість звуку для відкриття гейта, мс
+    public int MinSoundMs { get; set; } = 25;        // мінімальна тривалість звуку для відкриття гейта, мс
     public int Mode { get; set; } = 1;               // 0: лише мікрофон, 1: мікрофон + музика, 2: лише музика
-    public bool Denoise { get; set; } = true;        // шумозаглушення голосу (RNNoise)
+    public bool Denoise { get; set; } = false;       // шумозаглушення голосу (RNNoise); за замовчуванням вимкнено
     public double VadThreshold { get; set; } = 0.5;  // поріг ймовірності голосу для гейта (0 = вимкнено)
     public bool SystemWide { get; set; } = false;
 
     // Фільтр голосу (смуга пропускання), Гц
     public double VoiceHighPassHz { get; set; } = 80;     // зрізає гул і стукіт столу
+    public bool VoiceFilterEnabled { get; set; } = true;   // фільтр голосу взагалі (HP); у режимі «лише музика» не діє
+    public bool VoiceLowPassEnabled { get; set; } = false; // LP за замовчуванням вимкнено
     public double VoiceLowPassHz { get; set; } = 12000;   // 4500 було «глухо»; менше значення = жорсткіше проти клавіш
 
     // Поведінка програми
@@ -50,13 +54,29 @@ public static class SettingsStore
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+                return Migrate(JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings());
         }
         catch
         {
             // пошкоджений файл: починаємо з порожніх налаштувань
         }
-        return new AppSettings();
+        return Migrate(new AppSettings());
+    }
+
+    private const int CurrentVersion = 2;
+
+    /// <summary>Приводить старий settings.json до нових безпечних значень (одноразово).</summary>
+    private static AppSettings Migrate(AppSettings s)
+    {
+        if (s.Version < 2)
+        {
+            s.Denoise = false;                         // раніше було ввімкнено за замовчуванням
+            if (s.MinSoundMs == 60) s.MinSoundMs = 25; // старе значення за замовчуванням
+            s.MusicGain = Math.Min(s.MusicGain, 1.0);  // без підсилення музики вище 100%
+            s.MicGain = Math.Min(s.MicGain, 2.0);
+        }
+        s.Version = CurrentVersion;
+        return s;
     }
 
     public static void Save(AppSettings settings)

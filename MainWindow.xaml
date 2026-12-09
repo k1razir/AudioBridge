@@ -126,6 +126,10 @@
                               Content="Вимкнути мій мікрофон (Ctrl+Alt+F11)"/>
                     <CheckBox x:Name="DenoiseCheck" Margin="0,6,0,0" Checked="Denoise_Changed" Unchecked="Denoise_Changed"
                               Content="Шумозаглушення голосу (RNNoise, +10 мс затримки)"/>
+                    <CheckBox x:Name="VoiceFilterCheck" Margin="0,6,0,0" IsChecked="True" Checked="VoiceFilter_Changed" Unchecked="VoiceFilter_Changed"
+                              Content="Фільтр голосу (HP; у режимі «лише музика» не діє)"/>
+                    <CheckBox x:Name="LowPassCheck" Margin="0,6,0,0" Checked="VoiceFilter_Changed" Unchecked="VoiceFilter_Changed"
+                              Content="Обмежувати верхні частоти голосу (LP, нижче — жорсткіше проти клавіш)"/>
 
                     <Grid Margin="0,18,0,0">
                         <Grid.ColumnDefinitions>
@@ -147,13 +151,13 @@
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Гучність музики" VerticalAlignment="Center" Margin="0,6"/>
-                        <Slider Grid.Row="0" Grid.Column="1" x:Name="MusicSlider" Minimum="0" Maximum="1.5" Value="1"
+                        <Slider Grid.Row="0" Grid.Column="1" x:Name="MusicSlider" Minimum="0" Maximum="1" Value="1"
                                 VerticalAlignment="Center" ValueChanged="Slider_ValueChanged"/>
                         <TextBlock Grid.Row="0" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
                                    Text="{Binding ElementName=MusicSlider, Path=Value, StringFormat=P0}"/>
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Гучність мікрофона" VerticalAlignment="Center" Margin="0,6"/>
-                        <Slider Grid.Row="1" Grid.Column="1" x:Name="MicSlider" Minimum="0" Maximum="3" Value="1"
+                        <Slider Grid.Row="1" Grid.Column="1" x:Name="MicSlider" Minimum="0" Maximum="2" Value="1"
                                 VerticalAlignment="Center" ValueChanged="Slider_ValueChanged"/>
                         <TextBlock Grid.Row="1" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
                                    Text="{Binding ElementName=MicSlider, Path=Value, StringFormat=P0}"/>
@@ -175,7 +179,7 @@
                                    Text="{Binding ElementName=ThresholdSlider, Path=Value, StringFormat='{}{0:F0} дБ'}"/>
 
                         <TextBlock Grid.Row="5" Grid.Column="0" Text="Мін. тривалість звуку" VerticalAlignment="Center" Margin="0,6"/>
-                        <Slider Grid.Row="5" Grid.Column="1" x:Name="MinSoundSlider" Minimum="0" Maximum="200" Value="60"
+                        <Slider Grid.Row="5" Grid.Column="1" x:Name="MinSoundSlider" Minimum="0" Maximum="200" Value="25"
                                 TickFrequency="5" IsSnapToTickEnabled="True"
                                 VerticalAlignment="Center" ValueChanged="Slider_ValueChanged"/>
                         <TextBlock Grid.Row="5" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"

@@ -87,7 +87,9 @@ public partial class MainWindow : Window
     // ---- Затримка (міняйте тут) ----
     private const int OutputLatencyMs = 30;  // буфер виводу в кабель
     private const int CaptureBufferMs = 30;  // буфер захоплення мікрофона
-    private const int MaxFifoMs = 60;        // скільки максимум тримати в проміжному буфері
+    private const int MicFifoMs = 60;        // мікрофон: максимум у проміжному буфері (мала затримка голосу)
+    private const int MusicFifoMs = 200;     // музика: більший запас проти дрейфу годинників (затримка музики не критична)
+    private const int MusicPrefillMs = 40;   // музика: скільки накопичити перед стартом читання (після нестачі накопичується знову)
     private const int WatchIntervalSec = 3;  // як часто шукати запущені вибрані програми
 
     // Внутрішній формат усього ланцюга: 48 кГц, стерео, float32.
@@ -209,6 +211,10 @@ public partial class MainWindow : Window
         LowPassSlider.Value = Math.Clamp(s.VoiceLowPassHz, LowPassSlider.Minimum, LowPassSlider.Maximum);
         _settings.VoiceHighPassHz = (float)HighPassSlider.Value;
         _settings.VoiceLowPassHz = (float)LowPassSlider.Value;
+        VoiceFilterCheck.IsChecked = s.VoiceFilterEnabled;
+        LowPassCheck.IsChecked = s.VoiceLowPassEnabled;
+        _settings.VoiceFilterOff = !s.VoiceFilterEnabled;
+        _settings.VoiceLowPassEnabled = s.VoiceLowPassEnabled;
 
         int mode = Math.Clamp(s.Mode, 0, 2);
         MicOnlyRadio.IsChecked = mode == 0;
@@ -241,6 +247,8 @@ public partial class MainWindow : Window
         s.VadThreshold = VadSlider.Value;
         s.VoiceHighPassHz = HighPassSlider.Value;
         s.VoiceLowPassHz = LowPassSlider.Value;
+        s.VoiceFilterEnabled = VoiceFilterCheck.IsChecked == true;
+        s.VoiceLowPassEnabled = LowPassCheck.IsChecked == true;
         s.Mode = CurrentMode();
         s.SystemWide = SystemWideCheck.IsChecked == true;
         // StartWithWindows, StartMinimized, AutoStartStreaming, CloseToTray оновлюються в Option_Changed
@@ -484,6 +492,14 @@ public partial class MainWindow : Window
         MarkDirty();
     }
 
+    private void VoiceFilter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.VoiceFilterOff = VoiceFilterCheck.IsChecked != true;
+        _settings.VoiceLowPassEnabled = LowPassCheck.IsChecked == true;
+        MarkDirty();
+    }
+
     private static float DbToLinear(double db) => (float)Math.Pow(10.0, db / 20.0);
 
     private static double LinearToDb(float lin) => lin <= 1e-6f ? -120.0 : 20.0 * Math.Log10(lin);
@@ -646,7 +662,7 @@ public partial class MainWindow : Window
             DiagText.Text = "";
 
             // --- Мікрофон (рушій Windows сам приводить до 48 кГц стерео float) ---
-            var micFifo = new SampleFifo(Fmt, MaxFifoMs);
+            var micFifo = new SampleFifo(Fmt, MicFifoMs);
             _micFifo = micFifo;
             _micRecorder = new WasapiRecorderBuilder()
                 .WithDevice(micDevice)
@@ -676,7 +692,7 @@ public partial class MainWindow : Window
                         $"Несподіваний формат системного звуку ({f.BitsPerSample} біт), очікувався float32.");
                 }
 
-                var fifo = new SampleFifo(f, MaxFifoMs);
+                var fifo = new SampleFifo(f, MusicFifoMs, MusicPrefillMs);
                 _sysFifo = fifo;
                 rec.DataAvailable += (buf, _, _, _) =>
                     fifo.Write(MemoryMarshal.Cast<byte, float>(buf));
@@ -776,7 +792,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var fifo = new SampleFifo(Fmt, MaxFifoMs);
+            var fifo = new SampleFifo(Fmt, MusicFifoMs, MusicPrefillMs);
             var rec = await new WasapiRecorderBuilder()
                 .WithProcessLoopback(pid, ProcessLoopbackMode.IncludeTargetProcessTree)
                 .WithFormat(Fmt)
