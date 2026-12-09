@@ -56,6 +56,48 @@ public sealed class AppItem : INotifyPropertyChanged
         }
     }
 
+    public event Action<AppItem>? MixChanged;
+
+    private double _volume = 1.0;
+    public double Volume
+    {
+        get => _volume;
+        set
+        {
+            value = Math.Clamp(value, 0.0, 1.0);
+            if (_volume == value) return;
+            _volume = value;
+            Notify(nameof(Volume));
+            MixChanged?.Invoke(this);
+        }
+    }
+
+    private bool _muted;
+    public bool Muted
+    {
+        get => _muted;
+        set
+        {
+            if (_muted == value) return;
+            _muted = value;
+            Notify(nameof(Muted));
+            MixChanged?.Invoke(this);
+        }
+    }
+
+    private bool _solo;
+    public bool Solo
+    {
+        get => _solo;
+        set
+        {
+            if (_solo == value) return;
+            _solo = value;
+            Notify(nameof(Solo));
+            MixChanged?.Invoke(this);
+        }
+    }
+
     public string Display =>
         Blocked ? $"{ProcessName} — {Title}  (ЗАБЛОКОВАНО)"
         : Attached ? $"● {ProcessName} — {Title}  [передається]"
@@ -87,9 +129,10 @@ public partial class MainWindow : Window
     // ---- Затримка (міняйте тут) ----
     private const int OutputLatencyMs = 30;  // буфер виводу в кабель
     private const int CaptureBufferMs = 30;  // буфер захоплення мікрофона
-    private const int MicFifoMs = 60;        // мікрофон: максимум у проміжному буфері (мала затримка голосу)
-    private const int MusicFifoMs = 200;     // музика: більший запас проти дрейфу годинників (затримка музики не критична)
-    private const int MusicPrefillMs = 40;   // музика: скільки накопичити перед стартом читання (після нестачі накопичується знову)
+    private const int MicTargetMs = 30;      // мікрофон: цільова заповненість буфера (це і є додаткова затримка голосу)
+    private const int MicMaxMs = 100;        // мікрофон: вище цього читач стрибає до цілі (аварійно, з crossfade)
+    private const int MusicTargetMs = 80;    // музика: цільова заповненість; більший запас проти нестач (затримка музики не критична)
+    private const int MusicMaxMs = 250;      // музика: аварійний пропуск вище цього
     private const int WatchIntervalSec = 3;  // як часто шукати запущені вибрані програми
 
     // Внутрішній формат усього ланцюга: 48 кГц, стерео, float32.
@@ -101,7 +144,7 @@ public partial class MainWindow : Window
     private const string RunValueName = "AudioBridge";
 
     private sealed record RunningApp(uint Pid, string Title, DateTime Start);
-    private sealed record AttachedApp(uint Pid, WasapiRecorder Recorder, SampleFifo Fifo);
+    private sealed record AttachedApp(uint Pid, WasapiRecorder Recorder, SampleFifo Fifo, MixChannel Channel);
 
     // ---- Налаштування й списки ----
     private readonly AppSettings _appSettings = SettingsStore.Load();
@@ -109,6 +152,9 @@ public partial class MainWindow : Window
     private readonly HashSet<string> _selectedNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly ObservableCollection<AppItem> _apps = new();
     private readonly Dictionary<string, string> _attachErrors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, double> _appVolumes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _mutedApps = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _soloApps = new(StringComparer.OrdinalIgnoreCase); // лише на час сесії
 
     // ---- Аудіо ----
     private readonly MMDeviceEnumerator _enumerator = new();
@@ -156,6 +202,9 @@ public partial class MainWindow : Window
         foreach (var n in s.SelectedProcesses)
             if (!_blocked.Contains(n, StringComparer.OrdinalIgnoreCase))
                 _selectedNames.Add(n);
+
+        foreach (var kv in s.AppVolumes) _appVolumes[kv.Key] = Math.Clamp(kv.Value, 0.0, 1.0);
+        foreach (var n in s.MutedProcesses) _mutedApps.Add(n);
 
         BlockedList.ItemsSource = _blocked;
         AppsList.ItemsSource = _apps;
@@ -235,6 +284,8 @@ public partial class MainWindow : Window
         var s = _appSettings;
         s.BlockedProcesses = _blocked.ToList();
         s.SelectedProcesses = _selectedNames.ToList();
+        s.AppVolumes = _appVolumes.ToDictionary(kv => kv.Key, kv => kv.Value);
+        s.MutedProcesses = _mutedApps.ToList();
         s.OutputDeviceId = (OutputCombo.SelectedItem as MMDevice)?.ID;
         s.MicDeviceId = (MicCombo.SelectedItem as MMDevice)?.ID;
         s.MusicGain = MusicSlider.Value;
@@ -366,7 +417,11 @@ public partial class MainWindow : Window
             };
             item.IsSelected = !blocked && _selectedNames.Contains(name);
             item.Attached = _attached.ContainsKey(name);
+            item.Volume = _appVolumes.TryGetValue(name, out var vol) ? vol : 1.0;
+            item.Muted = _mutedApps.Contains(name);
+            item.Solo = _soloApps.Contains(name);
             item.SelectionChanged += OnAppSelectionChanged;
+            item.MixChanged += OnAppMixChanged;
             _apps.Add(item);
         }
     }
@@ -378,6 +433,29 @@ public partial class MainWindow : Window
 
         MarkDirty();
         if (_running) _ = SyncAppsAsync();
+    }
+
+    private void OnAppMixChanged(AppItem item)
+    {
+        string name = item.ProcessName;
+
+        if (item.Volume >= 0.999) _appVolumes.Remove(name);
+        else _appVolumes[name] = item.Volume;
+
+        if (item.Muted) _mutedApps.Add(name); else _mutedApps.Remove(name);
+        if (item.Solo) _soloApps.Add(name); else _soloApps.Remove(name);
+
+        MarkDirty();
+        if (_attached.TryGetValue(name, out var att))
+            ApplyMix(att.Channel, name);
+    }
+
+    /// <summary>Переносить гучність/mute/solo програми на її канал у суматорі (змінюється плавно).</summary>
+    private void ApplyMix(MixChannel channel, string name)
+    {
+        channel.Volume = _appVolumes.TryGetValue(name, out var v) ? (float)v : 1f;
+        channel.Muted = _mutedApps.Contains(name);
+        channel.Solo = _soloApps.Contains(name);
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => RefreshApps();
@@ -662,7 +740,7 @@ public partial class MainWindow : Window
             DiagText.Text = "";
 
             // --- Мікрофон (рушій Windows сам приводить до 48 кГц стерео float) ---
-            var micFifo = new SampleFifo(Fmt, MicFifoMs);
+            var micFifo = new SampleFifo(Fmt, MicTargetMs, MicMaxMs);
             _micFifo = micFifo;
             _micRecorder = new WasapiRecorderBuilder()
                 .WithDevice(micDevice)
@@ -675,7 +753,7 @@ public partial class MainWindow : Window
             _micRecorder.RecordingStopped += (s, a) => OnFatalFailure(a.Exception);
 
             // --- Сума музичних джерел (програми додаються й прибираються на льоту) ---
-            _musicSum = new SumProvider(Fmt, Array.Empty<ISampleProvider>());
+            _musicSum = new SumProvider(Fmt);
 
             // --- Весь системний звук (за бажанням) ---
             if (systemWide)
@@ -692,14 +770,14 @@ public partial class MainWindow : Window
                         $"Несподіваний формат системного звуку ({f.BitsPerSample} біт), очікувався float32.");
                 }
 
-                var fifo = new SampleFifo(f, MusicFifoMs, MusicPrefillMs);
+                var fifo = new SampleFifo(f, MusicTargetMs, MusicMaxMs);
                 _sysFifo = fifo;
                 rec.DataAvailable += (buf, _, _, _) =>
                     fifo.Write(MemoryMarshal.Cast<byte, float>(buf));
                 rec.RecordingStopped += (s, a) => OnFatalFailure(a.Exception);
 
                 _systemRecorder = rec;
-                _musicSum.Add(To48kStereo(fifo));
+                _musicSum.Add(To48kStereo(fifo), "system");
             }
 
             // --- Мікшер і вивід у кабель ---
@@ -792,7 +870,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var fifo = new SampleFifo(Fmt, MusicFifoMs, MusicPrefillMs);
+            var fifo = new SampleFifo(Fmt, MusicTargetMs, MusicMaxMs);
             var rec = await new WasapiRecorderBuilder()
                 .WithProcessLoopback(pid, ProcessLoopbackMode.IncludeTargetProcessTree)
                 .WithFormat(Fmt)
@@ -809,8 +887,9 @@ public partial class MainWindow : Window
                 fifo.Write(MemoryMarshal.Cast<byte, float>(buf));
             rec.RecordingStopped += (s, a) => OnAppRecordingStopped(name);
 
-            _attached[name] = new AttachedApp(pid, rec, fifo);
-            sum.Add(fifo);
+            var channel = sum.Add(fifo, name);
+            ApplyMix(channel, name);
+            _attached[name] = new AttachedApp(pid, rec, fifo, channel);
             rec.StartRecording();
             _attachErrors.Remove(name);
         }
@@ -841,7 +920,7 @@ public partial class MainWindow : Window
         _retStarveEv += att.Fifo.StarveEvents;
         _retStarveMs += att.Fifo.StarvedMs;
 
-        _musicSum?.Remove(att.Fifo);
+        _musicSum?.Remove(att.Channel);
         try { att.Recorder.StopRecording(); } catch { }
         try { att.Recorder.Dispose(); } catch { }
 
@@ -962,7 +1041,13 @@ public partial class MainWindow : Window
         long limMs = mx == null ? 0 : mx.LimitedFrames * 1000 / rate;
         long overMs = mx == null ? 0 : mx.LimiterOverFrames * 1000 / rate;
 
+        double musicPpm = 0;
+        foreach (var a in _attached.Values)
+            if (Math.Abs(a.Fifo.RatioPpm) > Math.Abs(musicPpm)) musicPpm = a.Fifo.RatioPpm;
+        if (_sysFifo != null && Math.Abs(_sysFifo.RatioPpm) > Math.Abs(musicPpm)) musicPpm = _sysFifo.RatioPpm;
+
         return $"Діагностика від початку Start (ідеал: усюди 0):\n" +
+               $"Підстройка годинників: мік {mic.RatioPpm:+0;-0;0} ppm (заповн. {mic.FillMs:0} мс), музика {musicPpm:+0;-0;0} ppm.\n" +
                $"Відкинуто: мік {mic.DropEvents} ({mic.DroppedMs} мс), музика {m.dropEv} ({m.dropMs} мс). " +
                $"Нестачі: мік {mic.StarveEvents} ({mic.StarvedMs} мс), музика {m.starveEv} ({m.starveMs} мс).\n" +
                $"Кліп мікрофона: {clipMs} мс. Лімітер працював: {limMs} мс, піки понад стелю: {overMs} мс.";

@@ -13,6 +13,8 @@ public sealed class AppSettings
     // Програми
     public List<string> BlockedProcesses { get; set; } = new();
     public List<string> SelectedProcesses { get; set; } = new(); // назви процесів, не PID
+    public Dictionary<string, double> AppVolumes { get; set; } = new(); // гучність 0..1 на програму (за назвою процесу)
+    public List<string> MutedProcesses { get; set; } = new();           // програми з вимкненим звуком (M)
 
     // Пристрої (за ID)
     public string? OutputDeviceId { get; set; }
