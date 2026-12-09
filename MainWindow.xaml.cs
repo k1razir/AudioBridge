@@ -251,10 +251,13 @@ public partial class MainWindow : Window
         _settings.MinSoundMs = (int)MinSoundSlider.Value;
         _settings.HoldMs = (int)HoldSlider.Value;
 
-        DenoiseCheck.IsChecked = s.Denoise;
+        DenoiseModeCombo.SelectedIndex = Math.Clamp(s.DenoiseMode, 0, 2);
+        DenoiseStrengthSlider.Value = Math.Clamp(s.DenoiseStrength, DenoiseStrengthSlider.Minimum, DenoiseStrengthSlider.Maximum);
         VadSlider.Value = Math.Clamp(s.VadThreshold, VadSlider.Minimum, VadSlider.Maximum);
-        _settings.Denoise = s.Denoise;
+        _settings.DenoiseMode = DenoiseModeCombo.SelectedIndex;
+        _settings.DenoiseStrength = (float)DenoiseStrengthSlider.Value;
         _settings.VadThreshold = (float)VadSlider.Value;
+        UpdateDenoiseUi();
 
         HighPassSlider.Value = Math.Clamp(s.VoiceHighPassHz, HighPassSlider.Minimum, HighPassSlider.Maximum);
         LowPassSlider.Value = Math.Clamp(s.VoiceLowPassHz, LowPassSlider.Minimum, LowPassSlider.Maximum);
@@ -294,7 +297,8 @@ public partial class MainWindow : Window
         s.ThresholdDb = ThresholdSlider.Value;
         s.MinSoundMs = (int)MinSoundSlider.Value;
         s.HoldMs = (int)HoldSlider.Value;
-        s.Denoise = DenoiseCheck.IsChecked == true;
+        s.DenoiseMode = Math.Clamp(DenoiseModeCombo.SelectedIndex, 0, 2);
+        s.DenoiseStrength = DenoiseStrengthSlider.Value;
         s.VadThreshold = VadSlider.Value;
         s.VoiceHighPassHz = HighPassSlider.Value;
         s.VoiceLowPassHz = LowPassSlider.Value;
@@ -564,10 +568,20 @@ public partial class MainWindow : Window
 
     private void Setting_Changed(object sender, RoutedEventArgs e) => MarkDirty();
 
-    private void Denoise_Changed(object sender, RoutedEventArgs e)
+    private void DenoiseMode_Changed(object sender, SelectionChangedEventArgs e)
     {
-        _settings.Denoise = (sender as CheckBox)?.IsChecked == true;
+        if (_loading) return;
+        _settings.DenoiseMode = Math.Clamp(DenoiseModeCombo.SelectedIndex, 0, 2);
+        UpdateDenoiseUi();
         MarkDirty();
+    }
+
+    /// <summary>Сила діє лише в режимі 1; VAD-слайдер має сенс, коли RNNoise увімкнено (режими 1 і 2).</summary>
+    private void UpdateDenoiseUi()
+    {
+        int m = DenoiseModeCombo.SelectedIndex;
+        DenoiseStrengthSlider.IsEnabled = m == 1;
+        VadSlider.IsEnabled = m != 0;
     }
 
     private void VoiceFilter_Changed(object sender, RoutedEventArgs e)
@@ -594,6 +608,7 @@ public partial class MainWindow : Window
             case nameof(MinSoundSlider): _settings.MinSoundMs = (int)e.NewValue; break;
             case nameof(HoldSlider): _settings.HoldMs = (int)e.NewValue; break;
             case nameof(VadSlider): _settings.VadThreshold = v; break;
+            case nameof(DenoiseStrengthSlider): _settings.DenoiseStrength = v; break;
             case nameof(HighPassSlider): _settings.VoiceHighPassHz = v; break;
             case nameof(LowPassSlider): _settings.VoiceLowPassHz = v; break;
         }
@@ -942,7 +957,7 @@ public partial class MainWindow : Window
         if (_systemRecorder != null) parts.Add("Передається ВЕСЬ системний звук.");
         parts.Add(active.Count > 0 ? "Передається: " + string.Join(", ", active) + "." : "Програм поки не підключено.");
         if (waiting.Count > 0) parts.Add("Очікую запуску: " + string.Join(", ", waiting) + ".");
-        if (_mixer?.DenoiseError is { } dnErr)
+        if (_settings.DenoiseMode != 0 && _mixer?.DenoiseError is { } dnErr)
             parts.Add("Шумозаглушення недоступне (" + dnErr + ").");
         if (_attachErrors.Count > 0)
             parts.Add("Помилки: " + string.Join("; ", _attachErrors.Select(kv => $"{kv.Key}: {kv.Value}")));

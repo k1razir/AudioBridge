@@ -135,8 +135,12 @@
                                  Content="Лише музика (мій голос не передається)"/>
                     <CheckBox x:Name="MuteCheck" Margin="0,10,0,0" Checked="Mute_Changed" Unchecked="Mute_Changed"
                               Content="Вимкнути мій мікрофон (Ctrl+Alt+F11)"/>
-                    <CheckBox x:Name="DenoiseCheck" Margin="0,6,0,0" Checked="Denoise_Changed" Unchecked="Denoise_Changed"
-                              Content="Шумозаглушення голосу (RNNoise, +10 мс затримки)"/>
+                    <TextBlock Text="Шумозаглушення голосу:" Margin="0,10,0,2"/>
+                    <ComboBox x:Name="DenoiseModeCombo" SelectionChanged="DenoiseMode_Changed">
+                        <ComboBoxItem Content="Вимкнено (без затримки)"/>
+                        <ComboBoxItem Content="RNNoise: заглушення шуму (+10 мс)"/>
+                        <ComboBoxItem Content="RNNoise лише як VAD: голос без змін (+10 мс)"/>
+                    </ComboBox>
                     <CheckBox x:Name="VoiceFilterCheck" Margin="0,6,0,0" IsChecked="True" Checked="VoiceFilter_Changed" Unchecked="VoiceFilter_Changed"
                               Content="Фільтр голосу (HP; у режимі «лише музика» не діє)"/>
                     <CheckBox x:Name="LowPassCheck" Margin="0,6,0,0" Checked="VoiceFilter_Changed" Unchecked="VoiceFilter_Changed"
@@ -149,6 +153,7 @@
                             <ColumnDefinition Width="56"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -223,10 +228,17 @@
                                 VerticalAlignment="Center" ValueChanged="Slider_ValueChanged"/>
                         <TextBlock Grid.Row="9" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
                                    Text="{Binding ElementName=HoldSlider, Path=Value, StringFormat='{}{0:F0} мс'}"/>
+
+                        <TextBlock Grid.Row="10" Grid.Column="0" Text="Сила шумозаглушення" VerticalAlignment="Center" Margin="0,6"/>
+                        <Slider Grid.Row="10" Grid.Column="1" x:Name="DenoiseStrengthSlider" Minimum="0" Maximum="1" Value="1"
+                                TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center" ValueChanged="Slider_ValueChanged"/>
+                        <TextBlock Grid.Row="10" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
+                                   Text="{Binding ElementName=DenoiseStrengthSlider, Path=Value, StringFormat=P0}"/>
                     </Grid>
 
                     <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="0,2,0,0"
-                               Text="Шкала в дБ (зліва -60, справа 0) показує рівень після фільтра низьких частот; зелена, коли гейт відкритий. Поріг став між тишею і голосом. «Мін. тривалість» відсікає короткі звуки (стук по столу, клацання): що більше значення, то довші звуки відсікаються, але й голос іде із такою ж затримкою. «Утримання» не дає гейту закриватися посеред фрази (якщо голос іде ривками, збільшуйте). «Суворість VAD» вимагає, щоб RNNoise впізнав у звуку голос (клавіатура й стук не відкривають гейт); якщо голос починає обрізатися, зменште значення."/>
+                               Text="Шкала в дБ (зліва -60, справа 0) показує рівень після фільтра низьких частот; зелена, коли гейт відкритий. Поріг став між тишею і голосом. «Мін. тривалість» відсікає короткі звуки (стук по столу, клацання): що більше значення, то довші звуки відсікаються, але й голос іде із такою ж затримкою. «Утримання» не дає гейту закриватися посеред фрази (якщо голос іде ривками, збільшуйте). «Суворість VAD» (працює, коли шумозаглушення увімкнено) вимагає, щоб RNNoise впізнав у звуку голос (клавіатура й стук не відкривають гейт); якщо голос починає обрізатися, зменште значення."/>
 
                     <Button x:Name="ToggleButton" Content="Start" Height="56" FontSize="20" Margin="0,22,0,0"
                             Click="ToggleButton_Click"/>

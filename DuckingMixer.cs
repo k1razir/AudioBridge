@@ -14,7 +14,8 @@ public sealed class MixSettings
     public volatile float Threshold = 0.0178f; // поріг гейта, ЛІНІЙНИЙ (UI задає його в дБ: -35 дБ ≈ 0.0178)
     public volatile int HoldMs = 300;          // скільки мс гейт лишається відкритим після останнього «голосу»
     public volatile int MinSoundMs = 25;       // скільки мс звук має триматися вище порога, щоб гейт відкрився
-    public volatile bool Denoise = false;      // шумозаглушення голосу (RNNoise); за замовчуванням вимкнено
+    public volatile int DenoiseMode = 0;       // 0: вимкнено, 1: RNNoise (шумозаглушення + VAD), 2: RNNoise лише як VAD (голос без змін)
+    public volatile float DenoiseStrength = 1f; // 0..1, частка обробленого звуку (dry/wet) у режимі 1
     public volatile float VadThreshold = 0.5f; // мін. ймовірність голосу (VAD) для відкриття гейта; 0 = не враховувати
 
     // Фільтр на голосі. Можна міняти з UI «на льоту».
@@ -309,12 +310,16 @@ public sealed class DuckingMixer : ISampleProvider, IDisposable
 
         // --- ШУМОЗАГЛУШЕННЯ RNNoise (+10 мс) і VAD: на сирому сигналі, до фільтра.
         //     У режимі «лише музика» голос не передається, тому не витрачаємо на нього CPU.
+        //     Режим 1: оброблений звук змішується з оригіналом за DenoiseStrength (dry/wet, оригінал
+        //     вирівняний за часом). Режим 2: голос лишається оригінальним, RNNoise лише дає VAD для гейта.
+        int dnMode = _s.DenoiseMode;
         var denoiser = _denoiser;
-        bool denoiseOn = denoiser != null && _s.Denoise && voiceMode;
+        bool denoiseOn = denoiser != null && dnMode != 0 && voiceMode;
         if (denoiseOn)
         {
             if (!_denoiseWasOn) denoiser!.Reset(); // після обходу не віддаємо старі кадри
-            denoiser!.Process(mono, _vadBuf.AsSpan(0, frames));
+            float wet = dnMode == 2 ? 0f : _s.DenoiseStrength;
+            denoiser!.Process(mono, _vadBuf.AsSpan(0, frames), wet);
         }
         _denoiseWasOn = denoiseOn;
 

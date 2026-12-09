@@ -39,6 +39,8 @@ public sealed unsafe class RnnoiseDenoiser : IDisposable
     private readonly float[][] _out;
     private int _pos;
     private float _vad;   // VAD кадру, що зараз «віддається» на вихід
+    private float _wet = -1f; // поточна (згладжена) частка обробленого звуку; -1 = ще не задано
+    private const float WetCoef = 0.001f; // ~20 мс згладжування зміни сили, без клацань
     private bool _disposed;
 
     public RnnoiseDenoiser(int channels)
@@ -63,20 +65,31 @@ public sealed unsafe class RnnoiseDenoiser : IDisposable
 
     /// <summary>
     /// Обробляє буфер «на місці». vadPerFrame має бути довжиною не менше data.Length / channels.
+    /// wet: частка обробленого звуку на виході (1 = лише RNNoise, 0 = лише оригінал). Оригінал
+    /// затримується рівно на кадр (10 мс), як і оброблений звук, тому змішування без гребінчастого
+    /// фільтра. При wet = 0 звук не змінюється (лише +10 мс), а VAD усе одно рахується.
     /// </summary>
-    public void Process(Span<float> data, Span<float> vadPerFrame)
+    public void Process(Span<float> data, Span<float> vadPerFrame, float wet = 1f)
     {
         if (_disposed) return;
+
+        wet = Math.Clamp(wet, 0f, 1f);
+        if (_wet < 0f) _wet = wet;
 
         int frames = data.Length / _ch;
         int idx = 0;
 
         for (int f = 0; f < frames; f++)
         {
+            _wet += (wet - _wet) * WetCoef;
+            float w = _wet;
+
             for (int c = 0; c < _ch; c++)
             {
                 float x = data[idx];
-                data[idx] = _out[c][_pos];       // уже оброблений звук попереднього кадру
+                float dry = _in[c][_pos] * Inv;  // вхід на кадр раніше: збігається за часом із виходом RNNoise
+                float wetOut = _out[c][_pos];    // уже оброблений звук попереднього кадру
+                data[idx] = dry + (wetOut - dry) * w;
                 _in[c][_pos] = x * Scale;
                 idx++;
             }
@@ -97,6 +110,7 @@ public sealed unsafe class RnnoiseDenoiser : IDisposable
         if (_disposed) return;
         _pos = 0;
         _vad = 0f;
+        _wet = -1f;
         for (int c = 0; c < _ch; c++)
         {
             Array.Clear(_in[c]);

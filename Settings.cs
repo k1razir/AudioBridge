@@ -28,7 +28,9 @@ public sealed class AppSettings
     public int HoldMs { get; set; } = 300;           // утримання гейта після голосу, мс
     public int MinSoundMs { get; set; } = 25;        // мінімальна тривалість звуку для відкриття гейта, мс
     public int Mode { get; set; } = 1;               // 0: лише мікрофон, 1: мікрофон + музика, 2: лише музика
-    public bool Denoise { get; set; } = false;       // шумозаглушення голосу (RNNoise); за замовчуванням вимкнено
+    public bool Denoise { get; set; } = false;       // ЗАСТАРІЛЕ (до версії 3), лишилось лише для міграції; див. DenoiseMode
+    public int DenoiseMode { get; set; } = 0;        // 0: вимкнено, 1: RNNoise, 2: RNNoise лише як VAD
+    public double DenoiseStrength { get; set; } = 1.0; // 0..1, сила шумозаглушення в режимі 1 (dry/wet)
     public double VadThreshold { get; set; } = 0.5;  // поріг ймовірності голосу для гейта (0 = вимкнено)
     public bool SystemWide { get; set; } = false;
 
@@ -65,7 +67,7 @@ public static class SettingsStore
         return Migrate(new AppSettings());
     }
 
-    private const int CurrentVersion = 2;
+    private const int CurrentVersion = 3;
 
     /// <summary>Приводить старий settings.json до нових безпечних значень (одноразово).</summary>
     private static AppSettings Migrate(AppSettings s)
@@ -76,6 +78,11 @@ public static class SettingsStore
             if (s.MinSoundMs == 60) s.MinSoundMs = 25; // старе значення за замовчуванням
             s.MusicGain = Math.Min(s.MusicGain, 1.0);  // без підсилення музики вище 100%
             s.MicGain = Math.Min(s.MicGain, 2.0);
+        }
+        if (s.Version < 3)
+        {
+            s.DenoiseMode = s.Denoise ? 1 : 0;         // старий прапорець → новий режим
+            s.DenoiseStrength = 1.0;
         }
         s.Version = CurrentVersion;
         return s;
